@@ -55,6 +55,7 @@ public class HomeActivity extends Activity {
     private ImageView slotIcon;
     private TextView slotLabel;
     private TextView date;
+    private TextView lunar;
     private LinearLayout grid;
     private SpeedGauge gauge;
     private LocationManager locationManager;
@@ -261,6 +262,10 @@ public class HomeActivity extends Activity {
         date.setGravity(Gravity.CENTER);
         date.setPadding(0, dp(2), 0, 0);
         col.addView(date, new LinearLayout.LayoutParams(full));
+        lunar = text("", 17, MUTED, false);
+        lunar.setGravity(Gravity.CENTER);
+        lunar.setPadding(0, dp(2), 0, 0);
+        col.addView(lunar, new LinearLayout.LayoutParams(full));
         box.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -281,6 +286,21 @@ public class HomeActivity extends Activity {
         String d = days[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1] + ", "
                 + new SimpleDateFormat("dd/MM/yyyy", Locale.US).format(new Date());
         date.setText(d);
+
+        if (lunar != null) {
+            LunarCalendar.Lunar today = LunarCalendar.fromSolar(cal.get(java.util.Calendar.DAY_OF_MONTH),
+                    cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.YEAR));
+            java.util.Calendar next = (java.util.Calendar) cal.clone();
+            next.add(java.util.Calendar.DAY_OF_MONTH, 1);
+            LunarCalendar.Lunar tomorrow = LunarCalendar.fromSolar(next.get(java.util.Calendar.DAY_OF_MONTH),
+                    next.get(java.util.Calendar.MONTH) + 1, next.get(java.util.Calendar.YEAR));
+            boolean lastDay = tomorrow.day == 1;
+            // Mùng 1, 14, 15 và ngày cuối tháng âm: tô vàng.
+            boolean special = today.day == 1 || today.day == 14 || today.day == 15 || lastDay;
+            lunar.setText(today.label());
+            lunar.setTextColor(special ? 0xFFFFD54F : MUTED);
+            lunar.setTypeface(special ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
     }
 
     private void refresh() {
