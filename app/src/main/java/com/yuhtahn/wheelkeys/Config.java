@@ -15,19 +15,19 @@ final class Config {
     static final String[] GESTURES = {GESTURE_SINGLE, GESTURE_DOUBLE, GESTURE_HOLD};
     static final String[] GESTURE_LABELS = {"Bấm 1 lần", "Bấm 2 lần", "Giữ lâu"};
 
-    /** Phím vô lăng hỗ trợ. 3 phím đầu là phím Android Auto đang gửi vào box. */
+    /** Phím vô lăng hỗ trợ. Với Android Auto, chỉ 2 phím chuyển bài tới được app. */
     static final int[] KEYS = {
-            KeyEvent.KEYCODE_SEARCH,
             KeyEvent.KEYCODE_MEDIA_NEXT,
             KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_SEARCH,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             KeyEvent.KEYCODE_CALL,
             KeyEvent.KEYCODE_ENDCALL,
     };
     static final String[] KEY_LABELS = {
-            "Nút giọng nói",
             "Nút bài tiếp",
             "Nút bài trước",
+            "Nút giọng nói",
             "Nút Play/Pause",
             "Nút nghe máy (CarPlay)",
             "Nút cúp máy (CarPlay)",
@@ -36,6 +36,9 @@ final class Config {
     static String keyNote(int keyCode) {
         if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT || keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
             return "Xe không gửi tín hiệu giữ lâu cho nút này.";
+        }
+        if (keyCode == KeyEvent.KEYCODE_SEARCH) {
+            return "Khi dùng Android Auto, box Carlinkit giữ nút này để mở trợ lý nên app không đổi được.";
         }
         if (keyCode == KeyEvent.KEYCODE_CALL || keyCode == KeyEvent.KEYCODE_ENDCALL) {
             return "Chỉ có tín hiệu khi kết nối CarPlay có dây.";

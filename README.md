@@ -11,7 +11,7 @@ App chạy bằng dịch vụ Trợ năng (AccessibilityService) để lọc ph�
 
 | Nút | Mã phím | Giữ lâu |
 |---|---|---|
-| Giọng nói | `KEYCODE_SEARCH` (84) | có |
+| Giọng nói | `KEYCODE_SEARCH` (84), nhưng box Carlinkit giữ phím này để mở trợ lý nên app không nhận được | |
 | Bài tiếp | `KEYCODE_MEDIA_NEXT` (87) | không, xe gửi nhấn và nhả cùng lúc |
 | Bài trước | `KEYCODE_MEDIA_PREVIOUS` (88) | không |
 | Nghe / cúp máy | không gửi vào box khi dùng Android Auto | |
