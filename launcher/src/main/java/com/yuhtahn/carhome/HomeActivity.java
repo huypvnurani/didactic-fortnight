@@ -252,9 +252,15 @@ public class HomeActivity extends Activity {
         clock.setTextColor(TEXT);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
-        col.addView(clock);
+        clock.setGravity(Gravity.CENTER);
+        clock.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams full = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        col.addView(clock, full);
         date = text("", 18, MUTED, false);
-        col.addView(date);
+        date.setGravity(Gravity.CENTER);
+        date.setPadding(0, dp(2), 0, 0);
+        col.addView(date, new LinearLayout.LayoutParams(full));
         box.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
