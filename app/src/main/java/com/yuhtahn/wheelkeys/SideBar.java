@@ -200,9 +200,9 @@ final class SideBar extends FrameLayout {
         strip = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(strip);
         if (wallpaper != null) {
-            // Hệ thống phóng ảnh nền cho phủ kín màn hình, phóng thêm 10% (config_wallpaperMaxScale)
-            // rồi căn giữa. Đã đo trên box: tỉ lệ 1,16 với ảnh 1816x720.
-            float scale = Math.max((float) sw / wallpaper.getWidth(), (float) sh / wallpaper.getHeight()) * 1.1f;
+            // Ảnh nền phủ kín màn hình và căn giữa. Car Home đã tắt 10% phóng thêm của Android
+            // (setWallpaperZoomOut = 1), nên ở đây không nhân thêm.
+            float scale = Math.max((float) sw / wallpaper.getWidth(), (float) sh / wallpaper.getHeight());
             float left = (sw - wallpaper.getWidth() * scale) / 2f;
             float top = (sh - wallpaper.getHeight() * scale) / 2f;
             src.set(Math.round(-left / scale), Math.round(-top / scale),

@@ -140,9 +140,30 @@ public class HomeActivity extends Activity {
         super.onDestroy();
     }
 
+    /**
+     * Android mặc định phóng ảnh nền thêm 10% ở màn hình chính. Đặt mức "zoom out" = 1 để
+     * ảnh hiện đúng cỡ phủ kín, không phóng thêm.
+     */
+    private void noWallpaperZoom() {
+        View decor = getWindow().getDecorView();
+        decor.post(() -> {
+            if (decor.getWindowToken() == null) return;
+            try {
+                // API ẩn (cần hidden_api_policy=1 như chế độ cửa sổ nổi).
+                android.app.WallpaperManager wm = android.app.WallpaperManager.getInstance(this);
+                android.app.WallpaperManager.class
+                        .getMethod("setWallpaperZoomOut", android.os.IBinder.class, float.class)
+                        .invoke(wm, decor.getWindowToken(), 1f);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Log.w(TAG, "không tắt được phóng ảnh nền", e);
+            }
+        });
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        noWallpaperZoom();
         refresh();
         updateDate();
         String pkg = Apps.slotPackage(this);
