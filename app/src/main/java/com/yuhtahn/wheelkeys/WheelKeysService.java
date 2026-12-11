@@ -20,7 +20,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
-import android.widget.TextView;
+import android.widget.ImageView;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -266,18 +266,18 @@ public class WheelKeysService extends AccessibilityService
 
     @SuppressLint("ClickableViewAccessibility")
     private void addFloatBack() {
-        TextView v = new TextView(this);
-        v.setText("◀");
-        v.setTextColor(0xFFFFFFFF);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-        v.setGravity(Gravity.CENTER);
+        ImageView v = new ImageView(this);
+        v.setImageResource(R.drawable.ic_back);
+        v.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int pad = dp(9);
+        v.setPadding(pad, pad, pad, pad);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor(0x99000000);
-        bg.setStroke(dp(2), 0xCCFFFFFF);
+        bg.setColor(0x8C000000);
+        bg.setStroke(dp(1), 0x66FFFFFF);
         v.setBackground(bg);
 
-        int size = dp(64);
+        int size = dp(42);
         final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 size, size,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
