@@ -2,18 +2,16 @@ package com.yuhtahn.carhome;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.app.Dialog;
+import android.content.DialogInterface;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.ViewGroup;
-import android.widget.LinearLayout;
-import android.widget.NumberPicker;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.Collections;
 import java.util.List;
 
@@ -76,7 +74,10 @@ public class MenuActivity extends Activity {
 
     /** Hiện hộp thoại; khi không còn hộp thoại nào mở thì đóng màn hình này. */
     private void show(AlertDialog.Builder b) {
-        AlertDialog d = b.create();
+        show(b.create());
+    }
+
+    private void show(Dialog d) {
         d.setOnDismissListener(x -> {
             open--;
             getWindow().getDecorView().post(() -> {
@@ -151,38 +152,14 @@ public class MenuActivity extends Activity {
                 }));
     }
 
-    /** Chọn ngày/tháng (lặp lại hằng năm) bằng hai cột cuộn, không có năm. */
+    /** Chọn ngày trên lịch; chỉ lưu ngày/tháng (lặp lại hằng năm), năm chọn gì cũng được. */
     private void addCountdown() {
         LocalDate today = LocalDate.now();
-        final NumberPicker day = new NumberPicker(this);
-        day.setMinValue(1);
-        day.setMaxValue(31);
-        day.setValue(today.getDayOfMonth());
-        final NumberPicker month = new NumberPicker(this);
-        month.setMinValue(1);
-        month.setMaxValue(12);
-        month.setValue(today.getMonthValue());
-        String[] months = new String[12];
-        for (int k = 0; k < 12; k++) months[k] = "Tháng " + (k + 1);
-        month.setDisplayedValues(months);
-        NumberPicker.OnValueChangeListener fix = (pk, o, n) ->
-                day.setMaxValue(YearMonth.of(2024, month.getValue()).lengthOfMonth()); // 2024 nhuận: có 29/2
-        month.setOnValueChangedListener(fix);
-        fix.onValueChange(month, 0, 0);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(dp(16), dp(8), dp(16), 0);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(12), 0, dp(12), 0);
-        row.addView(day, lp);
-        row.addView(month, new LinearLayout.LayoutParams(lp));
-
-        show(builder()
-                .setTitle("Thêm ngày đếm ngược")
-                .setView(row)
-                .setPositiveButton("Thêm", (d, w) -> Countdown.add(this, day.getValue(), month.getValue()))
-                .setNegativeButton("Thôi", null));
+        DatePickerDialog d = new DatePickerDialog(this,
+                (v, y, m, dd) -> Countdown.add(this, dd, m + 1),
+                today.getYear(), today.getMonthValue() - 1, today.getDayOfMonth());
+        d.setButton(DialogInterface.BUTTON_POSITIVE, "Thêm", d);
+        d.setButton(DialogInterface.BUTTON_NEGATIVE, "Thôi", d);
+        show(d);
     }
 }
