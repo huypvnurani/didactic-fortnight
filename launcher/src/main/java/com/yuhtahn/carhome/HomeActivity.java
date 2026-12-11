@@ -49,6 +49,13 @@ public class HomeActivity extends Activity {
     private static final int MUTED = 0xB3FFFFFF;
     /** Ô app chiếm phần này của chiều ngang (launcher cũ khoảng 48%, giờ còn 2/3). */
     private static final float SLOT_WEIGHT = 26f;
+    /** Chiều cao thanh tiêu đề của cửa sổ nổi trên box (đo được khoảng 62 px). */
+    private static final float CAPTION_DP = 0f;
+    /**
+     * 5 = WINDOWING_MODE_FREEFORM. Đã thử 6 (MULTI_WINDOW, không có thanh tiêu đề) nhưng
+     * app thường không có TaskOrganizer nên cửa sổ không hiện lên.
+     */
+    private static final int SLOT_MODE = 5;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout slot;
@@ -56,6 +63,8 @@ public class HomeActivity extends Activity {
     private TextView slotLabel;
     private TextView date;
     private TextView lunar;
+    private TextView countdown;
+    private android.animation.ObjectAnimator glow;
     private LinearLayout grid;
     private SpeedGauge gauge;
     private LocationManager locationManager;
@@ -191,12 +200,12 @@ public class HomeActivity extends Activity {
 
         LinearLayout middle = new LinearLayout(this);
         middle.setOrientation(LinearLayout.VERTICAL);
-        middle.addView(buildClock(), weighted(4, false));
+        middle.addView(buildClock(), weighted(5, false));
         grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setBackground(card(CARD));
         grid.setPadding(dp(8), dp(8), dp(8), dp(8));
-        middle.addView(grid, weighted(6, false));
+        middle.addView(grid, weighted(5, false));
         root.addView(middle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 44));
 
         FrameLayout speed = new FrameLayout(this);
@@ -249,7 +258,7 @@ public class HomeActivity extends Activity {
         TextClock clock = new TextClock(this);
         clock.setFormat24Hour("HH:mm");
         clock.setFormat12Hour("HH:mm");
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 64);
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 56);
         clock.setTextColor(TEXT);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         clock.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
@@ -266,6 +275,11 @@ public class HomeActivity extends Activity {
         lunar.setGravity(Gravity.CENTER);
         lunar.setPadding(0, dp(2), 0, 0);
         col.addView(lunar, new LinearLayout.LayoutParams(full));
+        countdown = text("", 17, MUTED, false);
+        countdown.setGravity(Gravity.CENTER);
+        countdown.setPadding(dp(8), dp(6), dp(8), dp(2));
+        countdown.setOnClickListener(v -> manageCountdowns());
+        col.addView(countdown, new LinearLayout.LayoutParams(full));
         box.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -301,6 +315,86 @@ public class HomeActivity extends Activity {
             lunar.setTextColor(special ? 0xFFFFD54F : MUTED);
             lunar.setTypeface(special ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
+        updateCountdown();
+    }
+
+    /** Đếm ngược tới mốc gần nhất; đúng ngày thì sáng lên. */
+    private void updateCountdown() {
+        if (countdown == null) return;
+        Countdown.Next next = Countdown.next(this);
+        if (glow != null) {
+            glow.cancel();
+            glow = null;
+            countdown.setAlpha(1f);
+        }
+        countdown.setBackground(null);
+        if (next == null) {
+            countdown.setText("Chạm để thêm ngày đếm ngược");
+            countdown.setTextColor(0x80FFFFFF);
+            countdown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            countdown.setTypeface(Typeface.DEFAULT);
+            countdown.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
+        } else if (next.daysLeft == 0) {
+            countdown.setText("★  HÔM NAY " + next.day.label() + "  ★");
+            countdown.setTextColor(0xFFFFE082);
+            countdown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            countdown.setTypeface(Typeface.DEFAULT_BOLD);
+            countdown.setShadowLayer(dp(10), 0, 0, 0xFFFFB300);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0x33FFB300);
+            bg.setStroke(dp(2), 0xCCFFC107);
+            bg.setCornerRadius(dp(20));
+            countdown.setBackground(bg);
+            glow = android.animation.ObjectAnimator.ofFloat(countdown, "alpha", 1f, 0.55f);
+            glow.setDuration(900);
+            glow.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+            glow.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            glow.start();
+        } else {
+            countdown.setText("Còn " + next.daysLeft + " ngày tới " + next.day.label());
+            countdown.setTextColor(0xFF90CAF9);
+            countdown.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            countdown.setTypeface(Typeface.DEFAULT_BOLD);
+            countdown.setShadowLayer(dp(3), 0, dp(1), 0x99000000);
+        }
+    }
+
+    private void manageCountdowns() {
+        final List<Countdown.Day> days = Countdown.load(this);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        String[] items = new String[days.size() + 1];
+        for (int k = 0; k < days.size(); k++) {
+            Countdown.Next n = Countdown.next(java.util.Collections.singletonList(days.get(k)), today);
+            items[k] = days.get(k).label() + (n == null ? ""
+                    : n.daysLeft == 0 ? "   (hôm nay)" : "   (còn " + n.daysLeft + " ngày)");
+        }
+        items[days.size()] = "+ Thêm ngày";
+        new AlertDialog.Builder(this)
+                .setTitle("Ngày đếm ngược")
+                .setItems(items, (d, w) -> {
+                    if (w == days.size()) {
+                        addCountdown();
+                    } else {
+                        Countdown.Day day = days.get(w);
+                        new AlertDialog.Builder(this)
+                                .setTitle("Xóa ngày " + day.label() + "?")
+                                .setPositiveButton("Xóa", (d2, w2) -> {
+                                    Countdown.remove(this, day);
+                                    updateCountdown();
+                                })
+                                .setNegativeButton("Thôi", null)
+                                .show();
+                    }
+                })
+                .show();
+    }
+
+    private void addCountdown() {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        new android.app.DatePickerDialog(this, (picker, y, m, d) -> {
+            Countdown.add(this, d, m + 1);
+            updateCountdown();
+        }, today.getYear(), today.getMonthValue() - 1, today.getDayOfMonth()).show();
     }
 
     private void refresh() {
@@ -381,7 +475,9 @@ public class HomeActivity extends Activity {
 
         int[] loc = new int[2];
         slot.getLocationOnScreen(loc);
-        Rect bounds = new Rect(loc[0], loc[1], loc[0] + slot.getWidth(), loc[1] + slot.getHeight());
+        // Đẩy cửa sổ lên để thanh tiêu đề xám của cửa sổ nổi nằm ngoài khung ô.
+        int caption = dp(CAPTION_DP);
+        Rect bounds = new Rect(loc[0], loc[1] - caption, loc[0] + slot.getWidth(), loc[1] + slot.getHeight());
         ActivityOptions opts = ActivityOptions.makeBasic();
         opts.setLaunchBounds(bounds);
         if (getDisplay() != null) opts.setLaunchDisplayId(getDisplay().getDisplayId());
@@ -401,7 +497,7 @@ public class HomeActivity extends Activity {
      */
     private static void setFreeform(ActivityOptions opts) {
         try {
-            ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class).invoke(opts, 5);
+            ActivityOptions.class.getMethod("setLaunchWindowingMode", int.class).invoke(opts, SLOT_MODE);
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w(TAG, "không đặt được chế độ cửa sổ nổi", e);
         }
@@ -439,17 +535,18 @@ public class HomeActivity extends Activity {
     }
 
     private void showMenu() {
-        String[] items = {"Đổi app cho ô bên trái", "Tất cả ứng dụng", "Cài đặt Android",
-                "Chọn launcher mặc định"};
+        String[] items = {"Đổi app cho ô bên trái", "Ngày đếm ngược", "Tất cả ứng dụng",
+                "Cài đặt Android", "Chọn launcher mặc định"};
         new AlertDialog.Builder(this)
                 .setTitle("Car Home")
                 .setItems(items, (d, w) -> {
                     switch (w) {
                         case 0: pickSlotApp(); break;
-                        case 1: openAllApps(); break;
-                        case 2: startActivity(new Intent(Settings.ACTION_SETTINGS)
+                        case 1: manageCountdowns(); break;
+                        case 2: openAllApps(); break;
+                        case 3: startActivity(new Intent(Settings.ACTION_SETTINGS)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); break;
-                        case 3: startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)
+                        case 4: startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); break;
                     }
                 })
