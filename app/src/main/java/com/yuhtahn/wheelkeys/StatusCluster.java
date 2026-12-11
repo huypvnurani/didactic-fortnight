@@ -27,7 +27,7 @@ import java.util.Locale;
 
 /**
  * Cụm trạng thái kiểu iPhone Duo cho góc trên thanh bên trái: giờ, một vòng cung quanh biểu
- * tượng Wi-Fi (độ mạnh Wi-Fi), 5 chấm bên dưới (sóng di động) và chữ 4G/5G.
+ * tượng Wi-Fi (độ mạnh Wi-Fi), 5 chấm bên dưới (sóng di động).
  */
 final class StatusCluster extends View {
     static final int BG = 0xFF3D4356; // màu thanh bên trái của Carlinkit
@@ -173,9 +173,5 @@ final class StatusCluster extends View {
             canvas.drawCircle(cx + (k - 2) * gap, dy, dp(2.2f), glyph);
         }
         glyph.setStyle(Paint.Style.STROKE);
-
-        // Loại mạng
-        String t = cellType.isEmpty() ? (wifiOn ? "Wi-Fi" : "") : cellType;
-        canvas.drawText(t, cx, dy + dp(20), label);
     }
 }
