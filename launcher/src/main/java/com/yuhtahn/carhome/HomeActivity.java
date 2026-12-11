@@ -68,6 +68,7 @@ public class HomeActivity extends Activity {
     private TextView date;
     private TextView lunar;
     private TextView countdown;
+    private String lastSlotPkg;
     private android.animation.ObjectAnimator glow;
     private LinearLayout grid;
     private SpeedGauge gauge;
@@ -143,6 +144,10 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        updateDate();
+        String pkg = Apps.slotPackage(this);
+        if (pkg != null && !pkg.equals(lastSlotPkg)) lastSlotLaunch = 0; // vừa đổi app cho ô
+        lastSlotPkg = pkg;
         startSpeed();
         // Đợi bố cục xong rồi mở app vào ô.
         handler.postDelayed(this::launchSlot, 350);
@@ -150,7 +155,8 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onPause() {
-        sendCover(null, null);
+        if (!MenuActivity.opening) sendCover(null, null);
+        MenuActivity.opening = false;
         locationManager.removeUpdates(speedListener);
         super.onPause();
     }
@@ -249,7 +255,7 @@ public class HomeActivity extends Activity {
             launchSlot();
         });
         slot.setOnLongClickListener(v -> {
-            pickSlotApp();
+            MenuActivity.open(this, MenuActivity.PICK_SLOT);
             return true;
         });
         return slot;
@@ -285,7 +291,7 @@ public class HomeActivity extends Activity {
         countdown = text("", 17, MUTED, false);
         countdown.setGravity(Gravity.CENTER);
         countdown.setPadding(dp(8), dp(6), dp(8), dp(2));
-        countdown.setOnClickListener(v -> manageCountdowns());
+        countdown.setOnClickListener(v -> MenuActivity.open(this, MenuActivity.COUNTDOWNS));
         col.addView(countdown, new LinearLayout.LayoutParams(full));
         box.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -294,7 +300,7 @@ public class HomeActivity extends Activity {
         gear.setImageResource(R.drawable.ic_settings);
         gear.setAlpha(0.7f);
         gear.setPadding(dp(12), dp(12), dp(12), dp(12));
-        gear.setOnClickListener(v -> showMenu());
+        gear.setOnClickListener(v -> MenuActivity.open(this, MenuActivity.MENU));
         box.addView(gear, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END));
         updateDate();
         return box;
@@ -380,76 +386,7 @@ public class HomeActivity extends Activity {
         }
     }
 
-    private void manageCountdowns() {
-        final List<Countdown.Day> days = Countdown.load(this);
-        java.time.LocalDate today = java.time.LocalDate.now();
-        String[] items = new String[days.size() + 1];
-        for (int k = 0; k < days.size(); k++) {
-            Countdown.Next n = Countdown.next(java.util.Collections.singletonList(days.get(k)), today);
-            items[k] = days.get(k).label() + (n == null ? ""
-                    : n.daysLeft == 0 ? "   (hôm nay)" : "   (còn " + n.daysLeft + " ngày)");
-        }
-        items[days.size()] = "+ Thêm ngày";
-        show(new AlertDialog.Builder(this)
-                .setTitle("Ngày đếm ngược")
-                .setItems(items, (d, w) -> {
-                    if (w == days.size()) {
-                        addCountdown();
-                    } else {
-                        Countdown.Day day = days.get(w);
-                        show(new AlertDialog.Builder(this)
-                                .setTitle("Xóa ngày " + day.label() + "?")
-                                .setPositiveButton("Xóa", (d2, w2) -> {
-                                    Countdown.remove(this, day);
-                                    updateCountdown();
-                                })
-                                .setNegativeButton("Thôi", null)
-                                .create(), this::place);
-                    }
-                })
-                .create(), this::place);
-    }
 
-    /** Chọn ngày/tháng (lặp lại hằng năm) bằng hai cột cuộn gọn, không có năm. */
-    private void addCountdown() {
-        java.time.LocalDate today = java.time.LocalDate.now();
-        final android.widget.NumberPicker day = new android.widget.NumberPicker(this);
-        day.setMinValue(1);
-        day.setMaxValue(31);
-        day.setValue(today.getDayOfMonth());
-        final android.widget.NumberPicker month = new android.widget.NumberPicker(this);
-        month.setMinValue(1);
-        month.setMaxValue(12);
-        month.setValue(today.getMonthValue());
-        String[] months = new String[12];
-        for (int k = 0; k < 12; k++) months[k] = "Tháng " + (k + 1);
-        month.setDisplayedValues(months);
-        android.widget.NumberPicker.OnValueChangeListener fix = (pk, o, n) -> {
-            int max = java.time.YearMonth.of(2024, month.getValue()).lengthOfMonth(); // 2024 nhuận: cho chọn 29/2
-            day.setMaxValue(max);
-        };
-        month.setOnValueChangedListener(fix);
-        fix.onValueChange(month, 0, 0);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(dp(16), dp(8), dp(16), 0);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(12), 0, dp(12), 0);
-        row.addView(day, lp);
-        row.addView(month, new LinearLayout.LayoutParams(lp));
-
-        show(new AlertDialog.Builder(this)
-                .setTitle("Thêm ngày đếm ngược")
-                .setView(row)
-                .setPositiveButton("Thêm", (d, w) -> {
-                    Countdown.add(this, day.getValue(), month.getValue());
-                    updateCountdown();
-                })
-                .setNegativeButton("Thôi", null)
-                .create(), this::place);
-    }
 
     private void refresh() {
         String pkg = Apps.slotPackage(this);
@@ -483,7 +420,7 @@ public class HomeActivity extends Activity {
                     cell = app == null ? new View(this) : cell(app, app.label,
                             v -> Apps.launch(this, app.pkg),
                             v -> {
-                                confirmUnpin(app);
+                                MenuActivity.unpin(this, app.pkg);
                                 return true;
                             });
                 } else {
@@ -548,28 +485,7 @@ public class HomeActivity extends Activity {
         }
     }
 
-    /**
-     * Ô app là cửa sổ nằm trên launcher, nên hộp thoại của launcher bị nó che. Đặt mọi hộp
-     * thoại vào vùng bên phải ô app.
-     */
-    private void show(AlertDialog d, java.util.function.Consumer<AlertDialog> placer) {
-        placer.accept(d);
-        d.show();
-    }
 
-    private void place(AlertDialog d) {
-        android.view.Window w = d.getWindow();
-        if (w == null || slot == null) return;
-        int[] loc = new int[2];
-        slot.getLocationOnScreen(loc);
-        int left = loc[0] + slot.getWidth() + dp(12);
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        android.view.WindowManager.LayoutParams lp = w.getAttributes();
-        lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-        lp.x = left;
-        lp.width = Math.min(dp(560), screenW - left - dp(12));
-        w.setAttributes(lp);
-    }
 
     /**
      * Nhờ Wheel Keys che thanh tiêu đề (nút phóng to, nút X) của cửa sổ nổi. App thường không
@@ -598,20 +514,6 @@ public class HomeActivity extends Activity {
         }
     }
 
-    private void pickSlotApp() {
-        final List<Apps.App> apps = Apps.all(this);
-        String[] labels = new String[apps.size()];
-        for (int k = 0; k < apps.size(); k++) labels[k] = apps.get(k).label;
-        show(new AlertDialog.Builder(this)
-                .setTitle("Chọn app cho ô bên trái")
-                .setItems(labels, (d, which) -> {
-                    Apps.prefs(this).edit().putString(Apps.PREF_SLOT_PKG, apps.get(which).pkg).apply();
-                    refresh();
-                    lastSlotLaunch = 0;
-                    launchSlot();
-                })
-                .create(), this::place);
-    }
 
     // ---------------------------------------------------------------- khác
 
@@ -619,34 +521,7 @@ public class HomeActivity extends Activity {
         startActivity(new Intent(this, AppsActivity.class));
     }
 
-    private void confirmUnpin(Apps.App app) {
-        show(new AlertDialog.Builder(this)
-                .setTitle(app.label)
-                .setItems(new String[]{"Bỏ ghim khỏi màn hình chính"}, (d, w) -> {
-                    Apps.togglePin(this, app.pkg);
-                    buildGrid();
-                })
-                .create(), this::place);
-    }
 
-    private void showMenu() {
-        String[] items = {"Đổi app cho ô bên trái", "Ngày đếm ngược", "Tất cả ứng dụng",
-                "Cài đặt Android", "Chọn launcher mặc định"};
-        show(new AlertDialog.Builder(this)
-                .setTitle("Car Home")
-                .setItems(items, (d, w) -> {
-                    switch (w) {
-                        case 0: pickSlotApp(); break;
-                        case 1: manageCountdowns(); break;
-                        case 2: openAllApps(); break;
-                        case 3: startActivity(new Intent(Settings.ACTION_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); break;
-                        case 4: startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); break;
-                    }
-                })
-                .create(), this::place);
-    }
 
     private void startSpeed() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)

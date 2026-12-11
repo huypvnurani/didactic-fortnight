@@ -42,5 +42,14 @@
             android:theme="@style/AppsTheme"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density" />
 
+        <activity
+            android:name=".MenuActivity"
+            android:exported="false"
+            android:taskAffinity="com.yuhtahn.carhome.menu"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/MenuTheme"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density" />
+
     </application>
 </manifest>
