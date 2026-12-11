@@ -47,10 +47,11 @@ public class HomeActivity extends Activity {
     private static final int CARD = 0xC0101419;
     private static final int TEXT = 0xFFFFFFFF;
     private static final int MUTED = 0xB3FFFFFF;
-    /** Ô app chiếm phần này của chiều ngang (launcher cũ khoảng 48%, giờ còn 2/3). */
-    private static final float SLOT_WEIGHT = 19.5f;
-    /** Chiều cao thanh tiêu đề của cửa sổ nổi trên box (đo được khoảng 62 px). */
-    private static final float CAPTION_DP = 0f;
+    /**
+     * Bề rộng ô app (khoảng 472 px), bằng đúng cỡ YouTube Music khi chia đôi màn hình: ở cỡ này
+     * app hiện đủ nút và lời bài hát.
+     */
+    private static final float SLOT_WIDTH_DP = 317f;
     /** Thanh tiêu đề cửa sổ nổi cao khoảng 62 px trên box. */
     private static final float CAPTION_BAR_DP = 42f;
     /** Hệ thống không cho cửa sổ nổi đặt cao hơn mép dưới thanh trạng thái (36 px). */
@@ -63,6 +64,7 @@ public class HomeActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout slot;
+    private LinearLayout rightSide;
     private ImageView slotIcon;
     private TextView slotLabel;
     private TextView date;
@@ -228,9 +230,16 @@ public class HomeActivity extends Activity {
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setPadding(dp(8), dp(8), dp(8), dp(8));
 
-        root.addView(buildSlot(), weighted(SLOT_WEIGHT, true));
+        // Ô app sát thanh bên trái và chạy tới đáy màn hình, không lề, để cửa sổ app phủ kín.
+        LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(dp(SLOT_WIDTH_DP),
+                ViewGroup.LayoutParams.MATCH_PARENT);
+        slotLp.topMargin = MIN_WINDOW_TOP;
+        root.addView(buildSlot(), slotLp);
+
+        rightSide = new LinearLayout(this);
+        rightSide.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(rightSide, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         LinearLayout middle = new LinearLayout(this);
         middle.setOrientation(LinearLayout.VERTICAL);
@@ -240,7 +249,7 @@ public class HomeActivity extends Activity {
         grid.setBackground(card(CARD));
         grid.setPadding(dp(8), dp(8), dp(8), dp(8));
         middle.addView(grid, weighted(5, false));
-        root.addView(middle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 44));
+        rightSide.addView(middle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 44));
 
         FrameLayout speed = new FrameLayout(this);
         speed.setBackground(card(CARD));
@@ -248,13 +257,13 @@ public class HomeActivity extends Activity {
         gauge = new SpeedGauge(this);
         speed.addView(gauge, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(speed, weighted(24, true));
+        rightSide.addView(speed, weighted(24, true));
         return root;
     }
 
     private View buildSlot() {
         slot = new FrameLayout(this);
-        slot.setBackground(card(0xCC0B0E12));
+        slot.setBackgroundColor(0xFF0B0E12); // cửa sổ app góc vuông nên ô cũng vuông
 
         LinearLayout placeholder = new LinearLayout(this);
         placeholder.setOrientation(LinearLayout.VERTICAL);
@@ -266,6 +275,7 @@ public class HomeActivity extends Activity {
         slotLabel.setPadding(dp(16), dp(12), dp(16), 0);
         placeholder.addView(slotLabel);
         TextView hint = text("Giữ để đổi app", 13, 0x80FFFFFF, false);
+        hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, dp(6), 0, 0);
         placeholder.addView(hint);
         slot.addView(placeholder, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -361,9 +371,10 @@ public class HomeActivity extends Activity {
         final int pad = dp(8);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars());
-            // Trên và dưới cách mép bằng nhau; ô app không được cao hơn MIN_WINDOW_TOP.
+            // Các thẻ bên phải: trên và dưới cách mép bằng nhau, ngang hàng với mép trên ô app.
             int edge = MIN_WINDOW_TOP - dp(6); // dp(6) = lề của mỗi thẻ
-            v.setPadding(nav.left + pad, edge, nav.right + pad, nav.bottom + edge);
+            v.setPadding(nav.left, 0, 0, 0);
+            rightSide.setPadding(pad, edge, nav.right + pad, nav.bottom + edge);
             return android.view.WindowInsets.CONSUMED;
         });
     }
@@ -489,9 +500,12 @@ public class HomeActivity extends Activity {
 
         int[] loc = new int[2];
         slot.getLocationOnScreen(loc);
-        // Đẩy cửa sổ lên để thanh tiêu đề xám của cửa sổ nổi nằm ngoài khung ô.
-        int caption = dp(CAPTION_DP);
-        Rect bounds = new Rect(loc[0], loc[1] - caption, loc[0] + slot.getWidth(), loc[1] + slot.getHeight());
+        // Cửa sổ nổi mất một dải cao bằng thanh tiêu đề ở cả trên lẫn dưới: dải trên được Wheel
+        // Keys che, dải dưới thì kéo cửa sổ dài quá đáy màn hình để nó nằm ngoài vùng nhìn thấy.
+        // Cửa sổ thấp hơn khoảng 480dp thì YouTube Music chỉ hiện ảnh bìa, mất nút và lời bài hát.
+        int screenBottom = getWindowManager().getMaximumWindowMetrics().getBounds().bottom;
+        Rect bounds = new Rect(loc[0], Math.max(loc[1], MIN_WINDOW_TOP), loc[0] + slot.getWidth(),
+                screenBottom + dp(CAPTION_BAR_DP));
         ActivityOptions opts = ActivityOptions.makeBasic();
         opts.setLaunchBounds(bounds);
         if (getDisplay() != null) opts.setLaunchDisplayId(getDisplay().getDisplayId());
