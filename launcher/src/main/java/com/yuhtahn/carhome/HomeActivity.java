@@ -51,6 +51,10 @@ public class HomeActivity extends Activity {
     private static final float SLOT_WEIGHT = 26f;
     /** Chiều cao thanh tiêu đề của cửa sổ nổi trên box (đo được khoảng 62 px). */
     private static final float CAPTION_DP = 0f;
+    /** Thanh tiêu đề cửa sổ nổi cao khoảng 62 px trên box. */
+    private static final float CAPTION_BAR_DP = 42f;
+    /** Hệ thống không cho cửa sổ nổi đặt cao hơn mép dưới thanh trạng thái (36 px). */
+    private static final int MIN_WINDOW_TOP = 36;
     /**
      * 5 = WINDOWING_MODE_FREEFORM. Đã thử 6 (MULTI_WINDOW, không có thanh tiêu đề) nhưng
      * app thường không có TaskOrganizer nên cửa sổ không hiện lên.
@@ -99,7 +103,9 @@ public class HomeActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         locationManager = getSystemService(LocationManager.class);
-        setContentView(buildUi());
+        View ui = buildUi();
+        layoutUnderStatusBar(ui);
+        setContentView(ui);
 
         IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -144,6 +150,7 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onPause() {
+        sendCover(null, null);
         locationManager.removeUpdates(speedListener);
         super.onPause();
     }
@@ -318,6 +325,20 @@ public class HomeActivity extends Activity {
         updateCountdown();
     }
 
+    /**
+     * Vẽ tràn lên phần trên (thanh trạng thái), chỉ chừa chỗ cho thanh điều hướng bên trái.
+     * Khoảng trên cố định nên ô app luôn khớp, dù cửa sổ nào đang được chọn.
+     */
+    private void layoutUnderStatusBar(View root) {
+        getWindow().setDecorFitsSystemWindows(false);
+        final int pad = dp(8);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars());
+            v.setPadding(nav.left + pad, MIN_WINDOW_TOP, nav.right + pad, nav.bottom + pad);
+            return android.view.WindowInsets.CONSUMED;
+        });
+    }
+
     /** Đếm ngược tới mốc gần nhất; đúng ngày thì sáng lên. */
     private void updateCountdown() {
         if (countdown == null) return;
@@ -389,12 +410,45 @@ public class HomeActivity extends Activity {
                 .show();
     }
 
+    /** Chọn ngày/tháng (lặp lại hằng năm) bằng hai cột cuộn gọn, không có năm. */
     private void addCountdown() {
         java.time.LocalDate today = java.time.LocalDate.now();
-        new android.app.DatePickerDialog(this, (picker, y, m, d) -> {
-            Countdown.add(this, d, m + 1);
-            updateCountdown();
-        }, today.getYear(), today.getMonthValue() - 1, today.getDayOfMonth()).show();
+        final android.widget.NumberPicker day = new android.widget.NumberPicker(this);
+        day.setMinValue(1);
+        day.setMaxValue(31);
+        day.setValue(today.getDayOfMonth());
+        final android.widget.NumberPicker month = new android.widget.NumberPicker(this);
+        month.setMinValue(1);
+        month.setMaxValue(12);
+        month.setValue(today.getMonthValue());
+        String[] months = new String[12];
+        for (int k = 0; k < 12; k++) months[k] = "Tháng " + (k + 1);
+        month.setDisplayedValues(months);
+        android.widget.NumberPicker.OnValueChangeListener fix = (pk, o, n) -> {
+            int max = java.time.YearMonth.of(2024, month.getValue()).lengthOfMonth(); // 2024 nhuận: cho chọn 29/2
+            day.setMaxValue(max);
+        };
+        month.setOnValueChangedListener(fix);
+        fix.onValueChange(month, 0, 0);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        row.setPadding(dp(16), dp(8), dp(16), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(12), 0, dp(12), 0);
+        row.addView(day, lp);
+        row.addView(month, new LinearLayout.LayoutParams(lp));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Thêm ngày đếm ngược")
+                .setView(row)
+                .setPositiveButton("Thêm", (d, w) -> {
+                    Countdown.add(this, day.getValue(), month.getValue());
+                    updateCountdown();
+                })
+                .setNegativeButton("Thôi", null)
+                .show();
     }
 
     private void refresh() {
@@ -486,9 +540,31 @@ public class HomeActivity extends Activity {
         try {
             startActivity(i, opts.toBundle());
             Log.i(TAG, "slot " + pkg + " " + bounds);
+            CharSequence name = pkg;
+            try {
+                name = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0));
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            }
+            sendCover(new Rect(bounds.left, Math.max(bounds.top, MIN_WINDOW_TOP),
+                    bounds.right, Math.max(bounds.top, MIN_WINDOW_TOP) + dp(CAPTION_BAR_DP)), name);
         } catch (ActivityNotFoundException | SecurityException e) {
             Log.w(TAG, "không mở được app vào ô", e);
         }
+    }
+
+    /**
+     * Nhờ Wheel Keys che thanh tiêu đề (nút phóng to, nút X) của cửa sổ nổi. App thường không
+     * vẽ đè được lên app khác, còn dịch vụ Trợ năng của Wheel Keys thì được.
+     * rect = null để bỏ che.
+     */
+    private void sendCover(Rect rect, CharSequence title) {
+        Intent i = new Intent("com.yuhtahn.wheelkeys.SLOT_COVER");
+        i.setPackage("com.yuhtahn.wheelkeys");
+        if (rect != null) {
+            i.putExtra("rect", rect);
+            i.putExtra("title", title == null ? "" : title.toString());
+        }
+        sendBroadcast(i);
     }
 
     /**

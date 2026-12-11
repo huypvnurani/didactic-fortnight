@@ -23,6 +23,7 @@ final class Config {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             KeyEvent.KEYCODE_CALL,
             KeyEvent.KEYCODE_ENDCALL,
+            KeyEvent.KEYCODE_HOME,
     };
     static final String[] KEY_LABELS = {
             "Nút bài tiếp",
@@ -31,6 +32,7 @@ final class Config {
             "Nút Play/Pause",
             "Nút nghe máy (CarPlay)",
             "Nút cúp máy (CarPlay)",
+            "Nút Home (thanh bên trái)",
     };
     /** Ghi chú cho phím mà xe không gửi được tín hiệu giữ lâu. */
     static String keyNote(int keyCode) {
@@ -84,7 +86,16 @@ final class Config {
     }
 
     static String get(Context c, int keyCode, String gesture) {
-        return prefs(c).getString(key(keyCode, gesture), ACTION_DEFAULT);
+        return prefs(c).getString(key(keyCode, gesture), builtInDefault(keyCode, gesture));
+    }
+
+    /** Nút Home trên màn: giữ = Back, bấm 2 lần = đa nhiệm, trừ khi anh đổi. */
+    private static String builtInDefault(int keyCode, String gesture) {
+        if (keyCode == KeyEvent.KEYCODE_HOME) {
+            if (GESTURE_HOLD.equals(gesture)) return ACTION_BACK;
+            if (GESTURE_DOUBLE.equals(gesture)) return ACTION_RECENTS;
+        }
+        return ACTION_DEFAULT;
     }
 
     static boolean isCustom(String action) {

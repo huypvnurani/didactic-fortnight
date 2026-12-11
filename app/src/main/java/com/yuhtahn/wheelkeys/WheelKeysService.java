@@ -45,6 +45,15 @@ public class WheelKeysService extends AccessibilityService
     private AudioManager audio;
     private WindowManager windowManager;
     private View floatBack;
+    private View homeZone;
+    private View slotCover;
+    private final android.content.BroadcastReceiver coverReceiver = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(android.content.Context c, Intent i) {
+            android.graphics.Rect r = i.getParcelableExtra("rect", android.graphics.Rect.class);
+            showCover(r, i.getStringExtra("title"));
+        }
+    };
 
     private static final class KeyState {
         boolean down;
@@ -62,6 +71,9 @@ public class WheelKeysService extends AccessibilityService
         windowManager = getSystemService(WindowManager.class);
         prefs.registerOnSharedPreferenceChangeListener(this);
         updateFloatBack();
+        addHomeZone();
+        registerReceiver(coverReceiver, new android.content.IntentFilter("com.yuhtahn.wheelkeys.SLOT_COVER"),
+                RECEIVER_EXPORTED);
         Log.i(TAG, "service connected");
     }
 
@@ -77,6 +89,18 @@ public class WheelKeysService extends AccessibilityService
     public void onDestroy() {
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
         removeFloatBack();
+        showCover(null, null);
+        try {
+            unregisterReceiver(coverReceiver);
+        } catch (RuntimeException ignored) {
+        }
+        if (homeZone != null) {
+            try {
+                windowManager.removeView(homeZone);
+            } catch (RuntimeException ignored) {
+            }
+            homeZone = null;
+        }
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
@@ -99,6 +123,7 @@ public class WheelKeysService extends AccessibilityService
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
         final int code = event.getKeyCode();
+        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "key " + event);
         if (!isHandledKey(code)) return false;
 
         final String single = Config.get(this, code, Config.GESTURE_SINGLE);
@@ -189,6 +214,9 @@ public class WheelKeysService extends AccessibilityService
         switch (keyCode) {
             case KeyEvent.KEYCODE_SEARCH:
                 openAssistant();
+                break;
+            case KeyEvent.KEYCODE_HOME:
+                performGlobalAction(GLOBAL_ACTION_HOME);
                 break;
             case KeyEvent.KEYCODE_CALL:
             case KeyEvent.KEYCODE_ENDCALL:
@@ -354,6 +382,114 @@ public class WheelKeysService extends AccessibilityService
             } catch (RuntimeException ignored) {
             }
             floatBack = null;
+        }
+    }
+
+    // ------------------------------------------------- nút Home trên thanh bên trái
+
+    /**
+     * Nút Home của thanh bên trái (SystemUI Carlinkit) không gửi phím cho app, và giữ lâu
+     * thì hệ thống mở Trợ lý. Nên phủ một vùng trong suốt lên đúng chỗ nút đó:
+     * bấm 1 lần = Home, bấm 2 lần = Đa nhiệm, giữ = Back.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private void addHomeZone() {
+        if (homeZone != null) return;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int w = Math.round(104 * m.widthPixels / 1920f);
+        int h = Math.round(120 * m.heightPixels / 720f);
+        View v = new View(this);
+        final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                w, h,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = 0;
+        lp.y = m.heightPixels - h;
+        v.setOnTouchListener(new View.OnTouchListener() {
+            long lastUp;
+            boolean held;
+            final Runnable hold = () -> {
+                held = true;
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            };
+
+            @Override
+            public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        held = false;
+                        handler.postDelayed(hold, HOLD_MS);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        handler.removeCallbacks(hold);
+                        if (held) return true;
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastUp < DOUBLE_WINDOW_MS) {
+                            lastUp = 0;
+                            performGlobalAction(GLOBAL_ACTION_RECENTS);
+                        } else {
+                            lastUp = now;
+                            performGlobalAction(GLOBAL_ACTION_HOME);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        handler.removeCallbacks(hold);
+                        return true;
+                }
+                return false;
+            }
+        });
+        try {
+            windowManager.addView(v, lp);
+            homeZone = v;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "không phủ được nút Home", e);
+        }
+    }
+
+    // --------------------------------------------- che thanh tiêu đề ô app của Car Home
+
+    /** Phủ một dải tối lên thanh tiêu đề cửa sổ nổi (nút phóng to, nút X). r = null để bỏ. */
+    private void showCover(android.graphics.Rect r, String title) {
+        if (slotCover != null) {
+            try {
+                windowManager.removeView(slotCover);
+            } catch (RuntimeException ignored) {
+            }
+            slotCover = null;
+        }
+        if (r == null || r.isEmpty()) return;
+        android.widget.TextView v = new android.widget.TextView(this);
+        v.setText(title == null ? "" : title);
+        v.setTextColor(0x99FFFFFF);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setPadding(dp(16), 0, dp(16), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF101419);
+        float rad = dp(16);
+        bg.setCornerRadii(new float[]{rad, rad, rad, rad, 0, 0, 0, 0});
+        v.setBackground(bg);
+        v.setOnTouchListener((view, e) -> true); // chặn chạm để không lỡ bấm X
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                r.width(), r.height(),
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = r.left;
+        lp.y = r.top;
+        try {
+            windowManager.addView(v, lp);
+            slotCover = v;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "không che được thanh tiêu đề", e);
         }
     }
 }
