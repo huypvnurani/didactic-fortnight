@@ -67,17 +67,18 @@ final class StatusCluster extends View {
         super(c);
         time.setColor(0xFFFFFFFF);
         time.setTextAlign(Paint.Align.CENTER);
-        time.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-        time.setTextSize(sp(22));
+        time.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        time.setTextSize(sp(15));
+        time.setShadowLayer(dp(2), 0, dp(0.5f), 0x80000000);
         track.setStyle(Paint.Style.STROKE);
         track.setStrokeCap(Paint.Cap.ROUND);
-        track.setStrokeWidth(dp(3.5f));
+        track.setStrokeWidth(dp(2.2f));
         track.setColor(0x55FFFFFF);
         fill.set(track);
         fill.setColor(0xFFFFFFFF);
         glyph.setStyle(Paint.Style.STROKE);
         glyph.setStrokeCap(Paint.Cap.ROUND);
-        glyph.setStrokeWidth(dp(2.6f));
+        glyph.setStrokeWidth(dp(1.8f));
         label.setColor(0xFFFFFFFF);
         label.setTextAlign(Paint.Align.CENTER);
         label.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
@@ -148,12 +149,12 @@ final class StatusCluster extends View {
         float cx = w / 2f;
 
         // Giờ
-        float y = dp(28);
+        float y = dp(22);
         canvas.drawText(clock, cx, y, time);
 
         // Vòng cung: hở phía dưới, phần sáng = độ mạnh Wi-Fi
-        float rad = dp(22);
-        float cy = y + dp(12) + rad;
+        float rad = dp(14);
+        float cy = y + dp(8) + rad;
         r.set(cx - rad, cy - rad, cx + rad, cy + rad);
         canvas.drawArc(r, 140, 260, false, track);
         if (wifiOn) canvas.drawArc(r, 140, 260 * (wifiLevel + 1) / 5f, false, fill);
@@ -161,25 +162,25 @@ final class StatusCluster extends View {
         // Biểu tượng Wi-Fi: 3 cung + chấm
         int on = 0xFFFFFFFF;
         int off = 0x55FFFFFF;
-        float gy = cy + dp(4);
+        float gy = cy + dp(3);
         for (int k = 1; k <= 3; k++) {
-            float gr = dp(4.5f) * k;
+            float gr = dp(3f) * k;
             r.set(cx - gr, gy - gr, cx + gr, gy + gr);
             glyph.setColor(wifiOn && wifiLevel >= k ? on : off);
             canvas.drawArc(r, 225, 90, false, glyph);
         }
         glyph.setStyle(Paint.Style.FILL);
         glyph.setColor(wifiOn ? on : off);
-        canvas.drawCircle(cx, gy, dp(1.8f), glyph);
+        canvas.drawCircle(cx, gy, dp(1.3f), glyph);
         glyph.setStyle(Paint.Style.STROKE);
 
         // 5 chấm sóng di động ở khe dưới vòng
-        float dy = cy + rad - dp(2);
-        float gap = dp(5);
+        float dy = cy + rad - dp(1);
+        float gap = dp(3.6f);
         glyph.setStyle(Paint.Style.FILL);
         for (int k = 0; k < 5; k++) {
             glyph.setColor(k <= cellLevel && !cellType.isEmpty() ? on : off);
-            canvas.drawCircle(cx + (k - 2) * gap, dy, dp(1.4f), glyph);
+            canvas.drawCircle(cx + (k - 2) * gap, dy, dp(1.1f), glyph);
         }
         glyph.setStyle(Paint.Style.STROKE);
     }

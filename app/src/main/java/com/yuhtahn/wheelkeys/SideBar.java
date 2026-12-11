@@ -12,7 +12,6 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -55,6 +54,11 @@ final class SideBar extends FrameLayout {
     private final RectF dst = new RectF();
     private final StatusCluster cluster;
     private final LinearLayout pill;
+    private View home;
+    private Bitmap strip;   // phần ảnh nền nằm sau thanh
+    private Bitmap frosted; // bản làm mờ của strip, dùng cho các mảng kính
+    private final Paint glassPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.Path clip = new android.graphics.Path();
 
     SideBar(Context c, Actions actions) {
         super(c);
@@ -63,18 +67,13 @@ final class SideBar extends FrameLayout {
 
         cluster = new StatusCluster(c);
         cluster.setBg(0x00000000);
-        addView(cluster, new LayoutParams(LayoutParams.MATCH_PARENT, dp(100), Gravity.TOP));
+        addView(cluster, new LayoutParams(LayoutParams.MATCH_PARENT, dp(68), Gravity.TOP));
 
         pill = new LinearLayout(c);
         pill.setOrientation(LinearLayout.VERTICAL);
         pill.setGravity(Gravity.CENTER_HORIZONTAL);
-        int p = dp(6);
+        int p = dp(5);
         pill.setPadding(p, p, p, p);
-        GradientDrawable glass = new GradientDrawable();
-        glass.setCornerRadius(dp(18));
-        glass.setColor(0x38FFFFFF);
-        glass.setStroke(dp(1), 0x55FFFFFF);
-        pill.setBackground(glass);
         addView(pill, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         buildApps();
 
@@ -83,14 +82,10 @@ final class SideBar extends FrameLayout {
         home.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         int hp = dp(9);
         home.setPadding(hp, hp, hp, hp);
-        GradientDrawable round = new GradientDrawable();
-        round.setShape(GradientDrawable.OVAL);
-        round.setColor(0x38FFFFFF);
-        round.setStroke(dp(1), 0x55FFFFFF);
-        home.setBackground(round);
         LayoutParams hl = new LayoutParams(dp(40), dp(40), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         hl.bottomMargin = dp(12);
         addView(home, hl);
+        this.home = home;
         home.setOnTouchListener(homeGestures());
 
         loadWallpaper();
@@ -108,7 +103,7 @@ final class SideBar extends FrameLayout {
     private void buildApps() {
         pill.removeAllViews();
         PackageManager pm = getContext().getPackageManager();
-        int size = dp(36);
+        int size = dp(38);
         boolean first = true;
         for (String pkg : APPS) {
             Drawable icon;
@@ -122,7 +117,7 @@ final class SideBar extends FrameLayout {
             v.setScaleType(ImageView.ScaleType.FIT_CENTER);
             v.setOnClickListener(x -> open(pkg));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-            if (!first) lp.topMargin = dp(8);
+            if (!first) lp.topMargin = dp(7);
             first = false;
             pill.addView(v, lp);
         }
@@ -188,30 +183,110 @@ final class SideBar extends FrameLayout {
             Log.w(TAG, "không đọc được ảnh nền", e);
             wallpaper = null;
         }
+        strip = null;
+        frosted = null;
         invalidate();
+    }
+
+    /** Cắt đúng phần ảnh nền nằm sau thanh, rồi làm một bản mờ cho các mảng kính. */
+    private void buildStrip() {
+        int w = getWidth(), h = getHeight();
+        if (w == 0 || h == 0) return;
+        // Kích thước màn hình thật (DisplayMetrics của app đã trừ thanh bên trái).
+        Rect screen = getContext().getSystemService(android.view.WindowManager.class)
+                .getMaximumWindowMetrics().getBounds();
+        int sw = screen.width();
+        int sh = screen.height();
+        strip = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(strip);
+        if (wallpaper != null) {
+            // Hệ thống phóng ảnh nền cho phủ kín màn hình, phóng thêm 10% (config_wallpaperMaxScale)
+            // rồi căn giữa. Đã đo trên box: tỉ lệ 1,16 với ảnh 1816x720.
+            float scale = Math.max((float) sw / wallpaper.getWidth(), (float) sh / wallpaper.getHeight()) * 1.1f;
+            float left = (sw - wallpaper.getWidth() * scale) / 2f;
+            float top = (sh - wallpaper.getHeight() * scale) / 2f;
+            src.set(Math.round(-left / scale), Math.round(-top / scale),
+                    Math.round((w - left) / scale), Math.round((h - top) / scale));
+            dst.set(0, 0, w, h);
+            c.drawBitmap(wallpaper, src, dst, paint);
+        } else {
+            c.drawColor(0xFF262835);
+        }
+        // Làm mờ: thu nhỏ rồi phóng lại nhiều lần (không cần GPU).
+        Bitmap b = strip;
+        int bw = Math.max(1, w / 12), bh = Math.max(1, h / 12);
+        Bitmap small = Bitmap.createScaledBitmap(b, bw, bh, true);
+        Bitmap mid = Bitmap.createScaledBitmap(small, Math.max(1, w / 4), Math.max(1, h / 4), true);
+        frosted = Bitmap.createScaledBitmap(mid, w, h, true);
+        small.recycle();
+        mid.recycle();
+    }
+
+    /** Một mảng kính: nền mờ + lớp sáng + viền bắt sáng ở trên, tối dần xuống dưới. */
+    private void drawGlass(Canvas canvas, RectF r, float radius) {
+        // bóng đổ mềm: nhiều lớp bo tròn loang dần ra ngoài, lệch xuống dưới
+        glassPaint.setShader(null);
+        glassPaint.setStyle(Paint.Style.FILL);
+        glassPaint.setColor(0x16000000);
+        for (int k = 7; k >= 1; k--) {
+            float g = dp(1.3f) * k;
+            dst.set(r.left - g, r.top - g + dp(2.5f), r.right + g, r.bottom + g + dp(2.5f));
+            canvas.drawRoundRect(dst, radius + g, radius + g, glassPaint);
+        }
+        glassPaint.setColor(0xFFFFFFFF); // độ trong của cọ nhân vào shader, phải trả về đặc
+
+        int save = canvas.save();
+        clip.reset();
+        clip.addRoundRect(r, radius, radius, android.graphics.Path.Direction.CW);
+        canvas.clipPath(clip);
+        if (frosted != null) canvas.drawBitmap(frosted, 0, 0, paint);
+        // phủ tối nhẹ cho dễ nhìn trên ảnh sáng, rồi lớp sáng: trên sáng hơn dưới
+        canvas.drawColor(0x40101418);
+        glassPaint.setShader(new android.graphics.LinearGradient(0, r.top, 0, r.bottom,
+                new int[]{0x4DFFFFFF, 0x1AFFFFFF, 0x26FFFFFF}, new float[]{0f, 0.55f, 1f},
+                android.graphics.Shader.TileMode.CLAMP));
+        canvas.drawRect(r, glassPaint);
+        canvas.restoreToCount(save);
+
+        // viền bắt sáng
+        glassPaint.setStyle(Paint.Style.STROKE);
+        glassPaint.setStrokeWidth(dp(1.4f));
+        glassPaint.setShader(new android.graphics.LinearGradient(r.left, r.top, r.right, r.bottom,
+                new int[]{0xF2FFFFFF, 0x59FFFFFF, 0xA6FFFFFF}, new float[]{0f, 0.5f, 1f},
+                android.graphics.Shader.TileMode.CLAMP));
+        float in = dp(0.6f);
+        dst.set(r.left + in, r.top + in, r.right - in, r.bottom - in);
+        canvas.drawRoundRect(dst, radius - in, radius - in, glassPaint);
+        glassPaint.setShader(null);
+        glassPaint.setStyle(Paint.Style.FILL);
+    }
+
+    private final RectF glassRect = new RectF();
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        strip = null;
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        int sw = getResources().getDisplayMetrics().widthPixels;
-        int sh = getResources().getDisplayMetrics().heightPixels;
-        if (wallpaper != null) {
-            // Ảnh nền được phóng cho vừa chiều cao màn hình và căn giữa theo chiều ngang.
-            float scale = Math.max((float) sw / wallpaper.getWidth(), (float) sh / wallpaper.getHeight());
-            float drawnW = wallpaper.getWidth() * scale;
-            float left = (sw - drawnW) / 2f;
-            float top = (sh - wallpaper.getHeight() * scale) / 2f;
-            int sx0 = Math.round((0 - left) / scale);
-            int sx1 = Math.round((getWidth() - left) / scale);
-            int sy0 = Math.round((0 - top) / scale);
-            int sy1 = Math.round((getHeight() - top) / scale);
-            src.set(sx0, sy0, sx1, sy1);
-            dst.set(0, 0, getWidth(), getHeight());
-            canvas.drawBitmap(wallpaper, src, dst, paint);
-            canvas.drawColor(0x33000000);
-        } else {
-            canvas.drawColor(0xFF262835);
+        if (strip == null) buildStrip();
+        if (strip != null) canvas.drawBitmap(strip, 0, 0, paint);
+        // tối nhẹ ở trên cùng cho giờ và vòng sóng dễ đọc trên ảnh sáng
+        glassPaint.setStyle(Paint.Style.FILL);
+        glassPaint.setColor(0xFFFFFFFF);
+        glassPaint.setShader(new android.graphics.LinearGradient(0, 0, 0, cluster.getBottom() + dp(24),
+                0x80000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
+        canvas.drawRect(0, 0, getWidth(), cluster.getBottom() + dp(24), glassPaint);
+        glassPaint.setShader(null);
+        if (pill.getChildCount() > 0) {
+            glassRect.set(pill.getLeft(), pill.getTop(), pill.getRight(), pill.getBottom());
+            drawGlass(canvas, glassRect, dp(17));
         }
-        super.onDraw(canvas);
+        if (home != null) {
+            glassRect.set(home.getLeft(), home.getTop(), home.getRight(), home.getBottom());
+            drawGlass(canvas, glassRect, home.getWidth() / 2f);
+        }
     }
 }

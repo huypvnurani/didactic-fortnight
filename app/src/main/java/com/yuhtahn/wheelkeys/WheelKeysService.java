@@ -521,15 +521,16 @@ public class WheelKeysService extends AccessibilityService
     /** Phủ thanh bên trái kiểu iPhone Duo lên toàn bộ thanh gốc của Carlinkit. */
     private void addStatusCluster() {
         if (statusCluster != null) return;
-        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
-        int w = Math.round(104 * m.widthPixels / 1920f);
+        // Thanh gốc rộng 104 px trên màn 1920; lấy kích thước màn hình thật, không phải vùng app.
+        android.graphics.Rect screen = windowManager.getMaximumWindowMetrics().getBounds();
+        int w = Math.round(104 * screen.width() / 1920f);
         SideBar v = new SideBar(this, new SideBar.Actions() {
             @Override public void home() { performGlobalAction(GLOBAL_ACTION_HOME); }
             @Override public void recents() { performGlobalAction(GLOBAL_ACTION_RECENTS); }
             @Override public void back() { performGlobalAction(GLOBAL_ACTION_BACK); }
         });
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                w, m.heightPixels,
+                w, screen.height(),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
