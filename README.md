@@ -32,3 +32,25 @@ adb shell settings put secure accessibility_enabled 1
 ```
 
 Cần `local.properties` trỏ tới Android SDK (`sdk.dir=...`).
+
+# Car Home (launcher)
+
+Module `launcher`: màn hình chính cho box. Ô bên trái chạy app thật trong cửa sổ nổi (mặc định
+YouTube Music, không có thì YouTube; giữ ô để đổi app), đồng hồ, 7 app ghim + Tất cả ứng dụng,
+đồng hồ tốc độ theo GPS.
+
+Cần bật trên box (một lần):
+
+```bash
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global force_resizable_activities 1
+adb shell settings put global hidden_api_policy 1
+adb shell pm grant com.yuhtahn.carhome android.permission.ACCESS_FINE_LOCATION
+adb shell cmd package set-home-activity com.yuhtahn.carhome/.HomeActivity
+```
+
+Quay về launcher Carlinkit:
+
+```bash
+adb shell cmd package set-home-activity com.android.launcher3/.uioverrides.QuickstepLauncher
+```
