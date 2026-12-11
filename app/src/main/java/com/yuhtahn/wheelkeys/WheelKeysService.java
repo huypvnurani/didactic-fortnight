@@ -47,6 +47,7 @@ public class WheelKeysService extends AccessibilityService
     private View floatBack;
     private View homeZone;
     private View slotCover;
+    private View statusCluster;
     private final android.content.BroadcastReceiver coverReceiver = new android.content.BroadcastReceiver() {
         @Override
         public void onReceive(android.content.Context c, Intent i) {
@@ -72,6 +73,7 @@ public class WheelKeysService extends AccessibilityService
         prefs.registerOnSharedPreferenceChangeListener(this);
         updateFloatBack();
         addHomeZone();
+        addStatusCluster();
         registerReceiver(coverReceiver, new android.content.IntentFilter("com.yuhtahn.wheelkeys.SLOT_COVER"),
                 RECEIVER_EXPORTED);
         Log.i(TAG, "service connected");
@@ -90,6 +92,13 @@ public class WheelKeysService extends AccessibilityService
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
         removeFloatBack();
         showCover(null, null);
+        if (statusCluster != null) {
+            try {
+                windowManager.removeView(statusCluster);
+            } catch (RuntimeException ignored) {
+            }
+            statusCluster = null;
+        }
         try {
             unregisterReceiver(coverReceiver);
         } catch (RuntimeException ignored) {
@@ -490,6 +499,30 @@ public class WheelKeysService extends AccessibilityService
             slotCover = v;
         } catch (RuntimeException e) {
             Log.w(TAG, "không che được thanh tiêu đề", e);
+        }
+    }
+
+    /** Phủ cụm giờ + Wi-Fi/4G (kiểu iPhone Duo) lên góc trên thanh bên trái, thay cho giờ, 4G, Bluetooth gốc. */
+    private void addStatusCluster() {
+        if (statusCluster != null) return;
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        int w = Math.round(104 * m.widthPixels / 1920f);
+        int h = Math.round(162 * m.heightPixels / 720f);
+        StatusCluster v = new StatusCluster(this);
+        v.setOnTouchListener((view, e) -> true);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                w, h,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        try {
+            windowManager.addView(v, lp);
+            statusCluster = v;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "không hiện được cụm trạng thái", e);
         }
     }
 }
