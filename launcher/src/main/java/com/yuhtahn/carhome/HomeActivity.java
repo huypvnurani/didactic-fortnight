@@ -48,7 +48,7 @@ public class HomeActivity extends Activity {
     private static final int TEXT = 0xFFFFFFFF;
     private static final int MUTED = 0xB3FFFFFF;
     /** Ô app chiếm phần này của chiều ngang (launcher cũ khoảng 48%, giờ còn 2/3). */
-    private static final float SLOT_WEIGHT = 32f;
+    private static final float SLOT_WEIGHT = 26f;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout slot;
