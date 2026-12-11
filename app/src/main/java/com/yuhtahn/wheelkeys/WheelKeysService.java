@@ -1,0 +1,359 @@
+package com.yuhtahn.wheelkeys;
+
+import android.accessibilityservice.AccessibilityService;
+import android.annotation.SuppressLint;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.util.SparseArray;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * Bắt phím vô lăng (Android Auto đưa vào box dưới dạng KeyEvent) và đổi thành hành động
+ * theo cấu hình: bấm 1 lần / bấm 2 lần / giữ lâu. Kèm nút back nổi.
+ */
+public class WheelKeysService extends AccessibilityService
+        implements SharedPreferences.OnSharedPreferenceChangeListener {
+
+    private static final String TAG = "WheelKeys";
+    /** Thời gian chờ lần bấm thứ 2 để tính là bấm 2 lần. */
+    private static final long DOUBLE_WINDOW_MS = 450;
+    /** Giữ quá thời gian này thì tính là giữ lâu. */
+    private static final long HOLD_MS = 600;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SparseArray<KeyState> states = new SparseArray<>();
+    private SharedPreferences prefs;
+    private AudioManager audio;
+    private WindowManager windowManager;
+    private View floatBack;
+
+    private static final class KeyState {
+        boolean down;
+        boolean holdFired;
+        int clicks;
+        Runnable holdTask;
+        Runnable singleTask;
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        prefs = Config.prefs(this);
+        audio = getSystemService(AudioManager.class);
+        windowManager = getSystemService(WindowManager.class);
+        prefs.registerOnSharedPreferenceChangeListener(this);
+        updateFloatBack();
+        Log.i(TAG, "service connected");
+    }
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        // Không cần sự kiện cửa sổ; chỉ dùng bộ lọc phím.
+    }
+
+    @Override
+    public void onInterrupt() {}
+
+    @Override
+    public void onDestroy() {
+        if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
+        removeFloatBack();
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    // ---------------------------------------------------------------- phím
+
+    private boolean isHandledKey(int keyCode) {
+        for (int k : Config.KEYS) if (k == keyCode) return true;
+        return false;
+    }
+
+    /** Đang đổ chuông hoặc đang gọi: để nguyên phím cho hệ thống xử lý. */
+    private boolean inCall() {
+        int mode = audio.getMode();
+        return mode == AudioManager.MODE_RINGTONE
+                || mode == AudioManager.MODE_IN_CALL
+                || mode == AudioManager.MODE_IN_COMMUNICATION;
+    }
+
+    @Override
+    protected boolean onKeyEvent(KeyEvent event) {
+        final int code = event.getKeyCode();
+        if (!isHandledKey(code)) return false;
+
+        final String single = Config.get(this, code, Config.GESTURE_SINGLE);
+        final String dbl = Config.get(this, code, Config.GESTURE_DOUBLE);
+        final String hold = Config.get(this, code, Config.GESTURE_HOLD);
+        final boolean anyCustom = Config.isCustom(single) || Config.isCustom(dbl) || Config.isCustom(hold);
+
+        if (!anyCustom || inCall()) {
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                record(code, "giữ nguyên (" + (anyCustom ? "đang gọi" : "chưa cài") + ")");
+            }
+            return false;
+        }
+
+        KeyState st = states.get(code);
+        if (st == null) {
+            st = new KeyState();
+            states.put(code, st);
+        }
+        final KeyState s = st;
+
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() > 0 || s.down) return true;
+            s.down = true;
+            s.holdFired = false;
+            if (Config.isCustom(hold)) {
+                s.holdTask = () -> {
+                    s.holdFired = true;
+                    s.clicks = 0;
+                    cancel(s.singleTask);
+                    fire(code, Config.GESTURE_HOLD);
+                };
+                handler.postDelayed(s.holdTask, HOLD_MS);
+            }
+            return true;
+        }
+
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+            s.down = false;
+            cancel(s.holdTask);
+            if (s.holdFired) return true;
+
+            s.clicks++;
+            if (Config.isCustom(dbl)) {
+                if (s.clicks >= 2) {
+                    cancel(s.singleTask);
+                    s.clicks = 0;
+                    fire(code, Config.GESTURE_DOUBLE);
+                } else {
+                    s.singleTask = () -> {
+                        s.clicks = 0;
+                        fire(code, Config.GESTURE_SINGLE);
+                    };
+                    handler.postDelayed(s.singleTask, DOUBLE_WINDOW_MS);
+                }
+            } else {
+                s.clicks = 0;
+                fire(code, Config.GESTURE_SINGLE);
+            }
+            return true;
+        }
+        return true;
+    }
+
+    private void cancel(Runnable r) {
+        if (r != null) handler.removeCallbacks(r);
+    }
+
+    private void fire(int keyCode, String gesture) {
+        String action = Config.get(this, keyCode, gesture);
+        record(keyCode, Config.gestureLabel(gesture) + " → " + Config.actionLabel(this, action));
+        if (Config.ACTION_DEFAULT.equals(action)) {
+            replayDefault(keyCode);
+        } else {
+            runAction(action);
+        }
+    }
+
+    private void record(int keyCode, String what) {
+        String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        String line = time + "  " + Config.keyLabel(keyCode) + ": " + what;
+        Log.i(TAG, line);
+        prefs.edit().putString(Config.PREF_LAST_EVENT, line).apply();
+    }
+
+    /** Làm lại việc mà phím vốn làm khi chưa bị đổi. */
+    private void replayDefault(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_SEARCH:
+                openAssistant();
+                break;
+            case KeyEvent.KEYCODE_CALL:
+            case KeyEvent.KEYCODE_ENDCALL:
+                // Ngoài cuộc gọi hai phím này không có việc mặc định.
+                break;
+            default:
+                sendMediaKey(keyCode);
+        }
+    }
+
+    private void runAction(String action) {
+        if (action.startsWith(Config.ACTION_APP_PREFIX)) {
+            openApp(action.substring(Config.ACTION_APP_PREFIX.length()));
+            return;
+        }
+        switch (action) {
+            case Config.ACTION_PLAY_PAUSE: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); break;
+            case Config.ACTION_NEXT: sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); break;
+            case Config.ACTION_PREV: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS); break;
+            case Config.ACTION_BACK: performGlobalAction(GLOBAL_ACTION_BACK); break;
+            case Config.ACTION_HOME: performGlobalAction(GLOBAL_ACTION_HOME); break;
+            case Config.ACTION_RECENTS: performGlobalAction(GLOBAL_ACTION_RECENTS); break;
+            case Config.ACTION_NOTIFICATIONS: performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS); break;
+            case Config.ACTION_ASSIST: openAssistant(); break;
+            case Config.ACTION_NONE:
+            default:
+                break;
+        }
+    }
+
+    private void sendMediaKey(int keyCode) {
+        long now = SystemClock.uptimeMillis();
+        audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
+        audio.dispatchMediaKeyEvent(new KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0));
+    }
+
+    private void openAssistant() {
+        // Cách box Carlinkit tự mở trợ lý: gửi broadcast cho SystemUI.
+        Intent box = new Intent("com.android.intent.ext.main.open.assist");
+        box.setPackage("com.android.systemui");
+        sendBroadcast(box);
+    }
+
+    private void openApp(String pkg) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) {
+            Log.w(TAG, "không mở được " + pkg);
+            return;
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            Log.w(TAG, "không mở được " + pkg, e);
+        }
+    }
+
+    // ---------------------------------------------------------------- nút back nổi
+
+    @Override
+    public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (Config.PREF_FLOAT_BACK.equals(key)) handler.post(this::updateFloatBack);
+    }
+
+    private void updateFloatBack() {
+        boolean want = prefs.getBoolean(Config.PREF_FLOAT_BACK, false);
+        if (want && floatBack == null) addFloatBack();
+        else if (!want) removeFloatBack();
+    }
+
+    private int dp(float v) {
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
+                getResources().getDisplayMetrics()));
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void addFloatBack() {
+        TextView v = new TextView(this);
+        v.setText("◀");
+        v.setTextColor(0xFFFFFFFF);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        v.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0x99000000);
+        bg.setStroke(dp(2), 0xCCFFFFFF);
+        v.setBackground(bg);
+
+        int size = dp(64);
+        final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                size, size,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = prefs.getInt(Config.PREF_FLOAT_X, dp(20));
+        lp.y = prefs.getInt(Config.PREF_FLOAT_Y, dp(300));
+
+        final int touchSlop = dp(8);
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float startRawX, startRawY;
+            int startX, startY;
+            boolean dragging;
+            final Runnable longPress = () -> {
+                dragging = true; // không tính là chạm nữa
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            };
+
+            @Override
+            public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startRawX = e.getRawX();
+                        startRawY = e.getRawY();
+                        startX = lp.x;
+                        startY = lp.y;
+                        dragging = false;
+                        view.setAlpha(0.6f);
+                        handler.postDelayed(longPress, 700);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = e.getRawX() - startRawX;
+                        float dy = e.getRawY() - startRawY;
+                        if (!dragging && Math.hypot(dx, dy) > touchSlop) {
+                            dragging = true;
+                            handler.removeCallbacks(longPress);
+                        }
+                        if (dragging) {
+                            lp.x = startX + Math.round(dx);
+                            lp.y = startY + Math.round(dy);
+                            windowManager.updateViewLayout(view, lp);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        handler.removeCallbacks(longPress);
+                        view.setAlpha(1f);
+                        if (dragging) {
+                            prefs.edit().putInt(Config.PREF_FLOAT_X, lp.x)
+                                    .putInt(Config.PREF_FLOAT_Y, lp.y).apply();
+                        } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                            performGlobalAction(GLOBAL_ACTION_BACK);
+                        }
+                        return true;
+                }
+                return false;
+            }
+        });
+
+        try {
+            windowManager.addView(v, lp);
+            floatBack = v;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "không hiện được nút back nổi", e);
+        }
+    }
+
+    private void removeFloatBack() {
+        if (floatBack != null) {
+            try {
+                windowManager.removeView(floatBack);
+            } catch (RuntimeException ignored) {
+            }
+            floatBack = null;
+        }
+    }
+}
