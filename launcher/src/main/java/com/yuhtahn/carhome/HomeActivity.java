@@ -390,24 +390,24 @@ public class HomeActivity extends Activity {
                     : n.daysLeft == 0 ? "   (hôm nay)" : "   (còn " + n.daysLeft + " ngày)");
         }
         items[days.size()] = "+ Thêm ngày";
-        new AlertDialog.Builder(this)
+        show(new AlertDialog.Builder(this)
                 .setTitle("Ngày đếm ngược")
                 .setItems(items, (d, w) -> {
                     if (w == days.size()) {
                         addCountdown();
                     } else {
                         Countdown.Day day = days.get(w);
-                        new AlertDialog.Builder(this)
+                        show(new AlertDialog.Builder(this)
                                 .setTitle("Xóa ngày " + day.label() + "?")
                                 .setPositiveButton("Xóa", (d2, w2) -> {
                                     Countdown.remove(this, day);
                                     updateCountdown();
                                 })
                                 .setNegativeButton("Thôi", null)
-                                .show();
+                                .create(), this::place);
                     }
                 })
-                .show();
+                .create(), this::place);
     }
 
     /** Chọn ngày/tháng (lặp lại hằng năm) bằng hai cột cuộn gọn, không có năm. */
@@ -440,7 +440,7 @@ public class HomeActivity extends Activity {
         row.addView(day, lp);
         row.addView(month, new LinearLayout.LayoutParams(lp));
 
-        new AlertDialog.Builder(this)
+        show(new AlertDialog.Builder(this)
                 .setTitle("Thêm ngày đếm ngược")
                 .setView(row)
                 .setPositiveButton("Thêm", (d, w) -> {
@@ -448,7 +448,7 @@ public class HomeActivity extends Activity {
                     updateCountdown();
                 })
                 .setNegativeButton("Thôi", null)
-                .show();
+                .create(), this::place);
     }
 
     private void refresh() {
@@ -540,16 +540,35 @@ public class HomeActivity extends Activity {
         try {
             startActivity(i, opts.toBundle());
             Log.i(TAG, "slot " + pkg + " " + bounds);
-            CharSequence name = pkg;
-            try {
-                name = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0));
-            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
-            }
+            CharSequence name = "";
             sendCover(new Rect(bounds.left, Math.max(bounds.top, MIN_WINDOW_TOP),
                     bounds.right, Math.max(bounds.top, MIN_WINDOW_TOP) + dp(CAPTION_BAR_DP)), name);
         } catch (ActivityNotFoundException | SecurityException e) {
             Log.w(TAG, "không mở được app vào ô", e);
         }
+    }
+
+    /**
+     * Ô app là cửa sổ nằm trên launcher, nên hộp thoại của launcher bị nó che. Đặt mọi hộp
+     * thoại vào vùng bên phải ô app.
+     */
+    private void show(AlertDialog d, java.util.function.Consumer<AlertDialog> placer) {
+        placer.accept(d);
+        d.show();
+    }
+
+    private void place(AlertDialog d) {
+        android.view.Window w = d.getWindow();
+        if (w == null || slot == null) return;
+        int[] loc = new int[2];
+        slot.getLocationOnScreen(loc);
+        int left = loc[0] + slot.getWidth() + dp(12);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        android.view.WindowManager.LayoutParams lp = w.getAttributes();
+        lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        lp.x = left;
+        lp.width = Math.min(dp(560), screenW - left - dp(12));
+        w.setAttributes(lp);
     }
 
     /**
@@ -583,7 +602,7 @@ public class HomeActivity extends Activity {
         final List<Apps.App> apps = Apps.all(this);
         String[] labels = new String[apps.size()];
         for (int k = 0; k < apps.size(); k++) labels[k] = apps.get(k).label;
-        new AlertDialog.Builder(this)
+        show(new AlertDialog.Builder(this)
                 .setTitle("Chọn app cho ô bên trái")
                 .setItems(labels, (d, which) -> {
                     Apps.prefs(this).edit().putString(Apps.PREF_SLOT_PKG, apps.get(which).pkg).apply();
@@ -591,7 +610,7 @@ public class HomeActivity extends Activity {
                     lastSlotLaunch = 0;
                     launchSlot();
                 })
-                .show();
+                .create(), this::place);
     }
 
     // ---------------------------------------------------------------- khác
@@ -601,19 +620,19 @@ public class HomeActivity extends Activity {
     }
 
     private void confirmUnpin(Apps.App app) {
-        new AlertDialog.Builder(this)
+        show(new AlertDialog.Builder(this)
                 .setTitle(app.label)
                 .setItems(new String[]{"Bỏ ghim khỏi màn hình chính"}, (d, w) -> {
                     Apps.togglePin(this, app.pkg);
                     buildGrid();
                 })
-                .show();
+                .create(), this::place);
     }
 
     private void showMenu() {
         String[] items = {"Đổi app cho ô bên trái", "Ngày đếm ngược", "Tất cả ứng dụng",
                 "Cài đặt Android", "Chọn launcher mặc định"};
-        new AlertDialog.Builder(this)
+        show(new AlertDialog.Builder(this)
                 .setTitle("Car Home")
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -626,7 +645,7 @@ public class HomeActivity extends Activity {
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); break;
                     }
                 })
-                .show();
+                .create(), this::place);
     }
 
     private void startSpeed() {

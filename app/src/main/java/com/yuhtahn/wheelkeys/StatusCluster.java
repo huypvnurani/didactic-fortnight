@@ -166,11 +166,11 @@ final class StatusCluster extends View {
 
         // 5 chấm sóng di động ở khe dưới vòng
         float dy = cy + rad - dp(2);
-        float gap = dp(7);
+        float gap = dp(5);
         glyph.setStyle(Paint.Style.FILL);
         for (int k = 0; k < 5; k++) {
             glyph.setColor(k <= cellLevel && !cellType.isEmpty() ? on : off);
-            canvas.drawCircle(cx + (k - 2) * gap, dy, dp(2.2f), glyph);
+            canvas.drawCircle(cx + (k - 2) * gap, dy, dp(1.4f), glyph);
         }
         glyph.setStyle(Paint.Style.STROKE);
     }
