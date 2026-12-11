@@ -47,6 +47,16 @@ public class WheelKeysService extends AccessibilityService
     private View floatBack;
     private View homeZone;
     private View slotCover;
+    private android.graphics.Rect coverRect;
+    private GradientDrawable coverBg;
+    private final Runnable sampler = this::sampleColors;
+    @SuppressWarnings("deprecation")
+    private final android.content.BroadcastReceiver wallpaperChanged = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(android.content.Context c, Intent i) {
+            if (statusCluster instanceof SideBar) ((SideBar) statusCluster).loadWallpaper();
+        }
+    };
     private View statusCluster;
     private final android.content.BroadcastReceiver coverReceiver = new android.content.BroadcastReceiver() {
         @Override
@@ -72,8 +82,8 @@ public class WheelKeysService extends AccessibilityService
         windowManager = getSystemService(WindowManager.class);
         prefs.registerOnSharedPreferenceChangeListener(this);
         updateFloatBack();
-        addHomeZone();
         addStatusCluster();
+        registerReceiver(wallpaperChanged, new android.content.IntentFilter(Intent.ACTION_WALLPAPER_CHANGED));
         registerReceiver(coverReceiver, new android.content.IntentFilter("com.yuhtahn.wheelkeys.SLOT_COVER"),
                 RECEIVER_EXPORTED);
         Log.i(TAG, "service connected");
@@ -98,6 +108,10 @@ public class WheelKeysService extends AccessibilityService
             } catch (RuntimeException ignored) {
             }
             statusCluster = null;
+        }
+        try {
+            unregisterReceiver(wallpaperChanged);
+        } catch (RuntimeException ignored) {
         }
         try {
             unregisterReceiver(coverReceiver);
@@ -480,9 +494,9 @@ public class WheelKeysService extends AccessibilityService
         v.setPadding(dp(16), 0, dp(16), 0);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xFF101419);
-        float rad = dp(16);
-        bg.setCornerRadii(new float[]{rad, rad, rad, rad, 0, 0, 0, 0});
         v.setBackground(bg);
+        coverBg = bg;
+        coverRect = new android.graphics.Rect(r);
         v.setOnTouchListener((view, e) -> true); // chặn chạm để không lỡ bấm X
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 r.width(), r.height(),
@@ -497,21 +511,25 @@ public class WheelKeysService extends AccessibilityService
         try {
             windowManager.addView(v, lp);
             slotCover = v;
+            handler.removeCallbacks(sampler);
+            handler.postDelayed(sampler, 800);
         } catch (RuntimeException e) {
             Log.w(TAG, "không che được thanh tiêu đề", e);
         }
     }
 
-    /** Phủ cụm giờ + Wi-Fi/4G (kiểu iPhone Duo) lên góc trên thanh bên trái, thay cho giờ, 4G, Bluetooth gốc. */
+    /** Phủ thanh bên trái kiểu iPhone Duo lên toàn bộ thanh gốc của Carlinkit. */
     private void addStatusCluster() {
         if (statusCluster != null) return;
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
         int w = Math.round(104 * m.widthPixels / 1920f);
-        int h = Math.round(162 * m.heightPixels / 720f);
-        StatusCluster v = new StatusCluster(this);
-        v.setOnTouchListener((view, e) -> true);
+        SideBar v = new SideBar(this, new SideBar.Actions() {
+            @Override public void home() { performGlobalAction(GLOBAL_ACTION_HOME); }
+            @Override public void recents() { performGlobalAction(GLOBAL_ACTION_RECENTS); }
+            @Override public void back() { performGlobalAction(GLOBAL_ACTION_BACK); }
+        });
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                w, h,
+                w, m.heightPixels,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -522,7 +540,53 @@ public class WheelKeysService extends AccessibilityService
             windowManager.addView(v, lp);
             statusCluster = v;
         } catch (RuntimeException e) {
-            Log.w(TAG, "không hiện được cụm trạng thái", e);
+            Log.w(TAG, "không hiện được thanh bên trái", e);
+        }
+    }
+
+    /**
+     * Chụp màn hình (quyền của dịch vụ Trợ năng) để lấy màu ngay dưới dải che và dưới cụm
+     * trạng thái, rồi tô cho trùng: dải che hòa vào đầu app, cụm trạng thái hòa vào thanh trái.
+     */
+    private void sampleColors() {
+        if (slotCover == null) return;
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(),
+                        new TakeScreenshotCallback() {
+                            @Override
+                            public void onSuccess(ScreenshotResult res) {
+                                android.hardware.HardwareBuffer hb = res.getHardwareBuffer();
+                                try {
+                                    android.graphics.Bitmap hw = android.graphics.Bitmap.wrapHardwareBuffer(hb, res.getColorSpace());
+                                    if (hw == null) return;
+                                    android.graphics.Bitmap b = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+                                    hw.recycle();
+                                    applySamples(b);
+                                    b.recycle();
+                                } catch (RuntimeException e) {
+                                    Log.w(TAG, "không đọc được ảnh chụp", e);
+                                } finally {
+                                    hb.close();
+                                }
+                            }
+
+                            @Override
+                            public void onFailure(int code) {
+                            }
+                        });
+            } catch (RuntimeException e) {
+                Log.w(TAG, "không chụp được màn hình", e);
+            }
+        }
+        handler.postDelayed(sampler, 1500);
+    }
+
+    private void applySamples(android.graphics.Bitmap b) {
+        if (slotCover != null && coverBg != null && coverRect != null) {
+            int x = Math.min(b.getWidth() - 1, coverRect.left + coverRect.width() / 2);
+            int y = Math.min(b.getHeight() - 1, coverRect.bottom + 2);
+            coverBg.setColor(0xFF000000 | b.getPixel(x, y));
         }
     }
 }

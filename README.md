@@ -45,6 +45,10 @@ Cần bật trên box (một lần):
 adb shell settings put global enable_freeform_support 1
 adb shell settings put global force_resizable_activities 1
 adb shell settings put global hidden_api_policy 1
+adb shell settings put secure icon_blacklist location,wifi,mobile,bluetooth,battery,clock,airplane,volume,zen,alarm_clock,headset,hotspot,rotate,cast,data_saver,ethernet,vpn,nfc,managed_profile,mute,speakerphone,call_strength,sensors_off
+adb shell appops set com.yuhtahn.wheelkeys MANAGE_EXTERNAL_STORAGE allow
+# Mất sau mỗi lần khởi động lại box: cho app trong ô theo đúng khung, không tự xoay ngang
+adb shell cmd window set-ignore-orientation-request true
 adb shell pm grant com.yuhtahn.carhome android.permission.ACCESS_FINE_LOCATION
 adb shell cmd package set-home-activity com.yuhtahn.carhome/.HomeActivity
 ```

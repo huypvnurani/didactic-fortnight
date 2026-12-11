@@ -48,7 +48,7 @@ public class HomeActivity extends Activity {
     private static final int TEXT = 0xFFFFFFFF;
     private static final int MUTED = 0xB3FFFFFF;
     /** Ô app chiếm phần này của chiều ngang (launcher cũ khoảng 48%, giờ còn 2/3). */
-    private static final float SLOT_WEIGHT = 26f;
+    private static final float SLOT_WEIGHT = 19.5f;
     /** Chiều cao thanh tiêu đề của cửa sổ nổi trên box (đo được khoảng 62 px). */
     private static final float CAPTION_DP = 0f;
     /** Thanh tiêu đề cửa sổ nổi cao khoảng 62 px trên box. */
@@ -340,7 +340,9 @@ public class HomeActivity extends Activity {
         final int pad = dp(8);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets nav = insets.getInsets(android.view.WindowInsets.Type.navigationBars());
-            v.setPadding(nav.left + pad, MIN_WINDOW_TOP, nav.right + pad, nav.bottom + pad);
+            // Trên và dưới cách mép bằng nhau; ô app không được cao hơn MIN_WINDOW_TOP.
+            int edge = MIN_WINDOW_TOP - dp(6); // dp(6) = lề của mỗi thẻ
+            v.setPadding(nav.left + pad, edge, nav.right + pad, nav.bottom + edge);
             return android.view.WindowInsets.CONSUMED;
         });
     }

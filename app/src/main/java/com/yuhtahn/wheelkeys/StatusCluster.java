@@ -54,6 +54,15 @@ final class StatusCluster extends View {
     private int cellLevel; // 0..4
     private String cellType = "";
 
+    private int bg = BG;
+
+    /** Đổi nền theo màu thật của thanh bên trái (thanh tối đi khi app dùng giao diện tối). */
+    void setBg(int color) {
+        if (color == bg) return;
+        bg = color;
+        setBackgroundColor(color);
+    }
+
     StatusCluster(Context c) {
         super(c);
         time.setColor(0xFFFFFFFF);
